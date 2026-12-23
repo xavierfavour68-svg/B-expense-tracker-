@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Expense Tracker</title>
+<style>
+    * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; padding: 20px 15px; background: #0f172a; color: white; }
+  h1 { text-align: center; margin-bottom: 5px; font-size: 32px; }
+  .subtitle { text-align: center; color: #94a3b8; margin-top: 0; margin-bottom: 20px; }
+  .card { background: #1e293b; padding: 20px; border-radius: 16px; margin-bottom: 20px; }
+  .total-card { background: linear-gradient(90deg, #9333ea, #ec4899); padding: 20px; border-radius: 16px; margin-bottom: 20px; text-align: center; }
+  .total-card h2 { margin: 0; font-size: 18px; font-weight: normal; }
+  .total-card .big { font-size: 40px; font-weight: bold; margin: 5px 0 0; }
+  label { display: block; margin-top: 12px; font-weight: bold; }
+  input, select { width: 100%; padding: 13px; margin-top: 5px; box-sizing: border-box; background: #0f172a; color: white; border: none; border-radius: 10px; outline: none; }
+  input::placeholder { color: #64748b; }
+  button { padding: 13px 15px; margin-top: 15px; cursor: pointer; border: none; border-radius: 10px; font-weight: bold; }
+  #submitBtn { width: 100%; background: #22c55e; color: white; font-size: 16px; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .error { color: #f87171; font-size: 13px; min-height: 18px; }
+  .expense { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 12px 15px; border-radius: 10px; margin-top: 10px; }
+  .delete-btn { background: transparent; color: white; margin: 0; padding: 5px; font-size: 18px; }
+  #status { text-align: center; padding: 10px; color: #94a3b8; }
+  .summary-item { background: #0f172a; padding: 10px 15px; border-radius: 8px; margin: 5px 0; }
+</style>
+</head>
+<body>
+
+<h1>💰 Expense Tracker</h1>
+<p class="subtitle">Track your money like a boss</p>
+
+<div class="total-card">
+  <h2>Total Spent</h2>
+  <div class="big" id="totalSpent">₦0</div>
+</div>
+
+<div class="card">
+  <h2>Add New Expense</h2>
+  <form id="expenseForm">
+    <input type="text" id="description" maxlength="60" placeholder="What did you buy? e.g. Shawarma">
+    <div id="descriptionError" class="error"></div>
+
+    <input type="number" id="amount" step="0.01" min="0" placeholder="Amount (₦)">
+    <div id="amountError" class="error"></div>
+
+    <select id="category">
+      <option value="">Select Category</option>
+      <option value="Food">Food</option>
+      <option value="Transport">Transport</option>
+      <option value="Bills">Bills</option>
+      <option value="Other">Other</option>
+    </select>
+    <div id="categoryError" class="error"></div>
+
+    <button type="submit" id="submitBtn">+ Add Expense</button>
+    <div id="formError" class="error"></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Summary</h2>
+  <div id="summary">Loading...</div>
+</div>
+
+<div class="card">
+  <h2>Your Expenses</h2>
+  <label for="filter">Filter by Category</label>
+  <select id="filter">
+    <option value="">All Categories</option>
+    <option value="Food">Food</option>
+    <option value="Transport">Transport</option>
+    <option value="Bills">Bills</option>
+    <option value="Other">Other</option>
+  </select>
+
+  <div id="status"></div>
+  <div id="expenseList"></div>
+  <button id="retryBtn" style="display:none; background:white; color:black;">Try again</button>
+</div>
+
+<script>
+const API_URL = "";
+
+const form = document.getElementById("expenseForm");
+const descriptionInput = document.getElementById("description");
+const amountInput = document.getElementById("amount");
+const categoryInput = document.getElementById("category");
+const submitBtn = document.getElementById("submitBtn");
+const filterSelect = document.getElementById("filter");
+const expenseList = document.getElementById("expenseList");
+const summaryDiv = document.getElementById("summary");
+const statusDiv = document.getElementById("status");
+const retryBtn = document.getElementById("retryBtn");
+const totalSpentEl = document.getElementById("totalSpent");
+
+function clearErrors() {
+  document.getElementById("descriptionError").textContent = "";
+  document.getElementById("amountError").textContent = "";
+  document.getElementById("categoryError").textContent = "";
+  document.getElementById("formError").textContent = "";
+}
+
+async function loadSummary() {
+  try {
+    const res = await fetch(API_URL + "/api/expenses/summary");
+    if (!res.ok) throw new Error("Failed");
+    const data = await res.json();
+    totalSpentEl.textContent = "₦" + Number(data.total).toLocaleString();
+    summaryDiv.textContent = "";
+    const totalEl = document.createElement("div");
+    totalEl.className = "summary-item";
+    totalEl.textContent = "Total: ₦" + data.total + " | Count: " + data.count;
+    summaryDiv.appendChild(totalEl);
+    for (const cat in data.by_category) {
+      const el = document.createElement("div");
+      el.className = "summary-item";
+      el.textContent = cat + ": ₦" + data.by_category[cat];
+      summaryDiv.appendChild(el);
+    }
+  } catch (err) {
+    summaryDiv.textContent = "Could not load summary.";
+  }
+}
+
+async function loadExpenses() {
+  statusDiv.textContent = "Loading...";
+  expenseList.textContent = "";
+  retryBtn.style.display = "none";
+  try {
+    const category = filterSelect.value;
+    let url = API_URL + "/api/expenses";
+    if (category) url += "?category=" + encodeURIComponent(category);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Failed");
+    const data = await res.json();
+    if (data.length === 0) {
+      statusDiv.textContent = "No expenses yet.";
+      return;
+    }
+    statusDiv.textContent = "";
+    data.forEach(exp => {
+      const div = document.createElement("div");
+      div.className = "expense";
+      const span = document.createElement("span");
+      span.textContent = exp.description + " - ₦" + exp.amount + " (" + exp.category + ")";
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "🗑️";
+      delBtn.className = "delete-btn";
+      delBtn.addEventListener("click", async () => {
+        await fetch(API_URL + "/api/expenses/" + exp.id, { method: "DELETE" });
+        await loadExpenses();
+        await loadSummary();
+      });
+      div.appendChild(span);
+      div.appendChild(delBtn);
+      expenseList.appendChild(div);
+    });
+  } catch (err) {
+    statusDiv.textContent = "Error loading expenses. Please try again.";
+    retryBtn.style.display = "block";
+  }
+}
+
+retryBtn.addEventListener("click", () => { loadExpenses(); loadSummary(); });
+filterSelect.addEventListener("change", loadExpenses);
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  clearErrors();
+  const description = descriptionInput.value.trim();
+  const amount = amountInput.value;
+  const category = categoryInput.value;
+  let hasError = false;
+  if (!description) {
+    document.getElementById("descriptionError").textContent = "Description is required";
+    hasError = true;
+  }
+  if (!amount || Number(amount) <= 0) {
+    document.getElementById("amountError").textContent = "Amount must be greater than 0";
+    hasError = true;
+  }
+  if (!category) {
+    document.getElementById("categoryError").textContent = "Category is required";
+    hasError = true;
+  }
+  if (hasError) return;
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Sending...";
+  try {
+    const res = await fetch(API_URL + "/api/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ description, amount: Number(amount), category })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const msg = data.error || "Something went wrong";
+      if (msg.toLowerCase().includes("description")) document.getElementById("descriptionError").textContent = msg;
+      else if (msg.toLowerCase().includes("amount")) document.getElementById("amountError").textContent = msg;
+      else if (msg.toLowerCase().includes("category")) document.getElementById("categoryError").textContent = msg;
+      else document.getElementById("formError").textContent = msg;
+      return;
+    }
+    form.reset();
+    await loadExpenses();
+    await loadSummary();
+  } catch (err) {
+    document.getElementById("formError").textContent = "Could not connect to server. Try again.";
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "+ Add Expense";
+  }
+});
+
+loadExpenses();
+loadSummary();
+</script>
+</body>
+</html>
